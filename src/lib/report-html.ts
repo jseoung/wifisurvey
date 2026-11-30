@@ -5,6 +5,7 @@
  * loads nothing from the network (images are data URLs).
  */
 import type { ReportBlock, ReportModel } from "./report";
+import { richTextHtml } from "./rich-text";
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -33,6 +34,8 @@ function block(b: ReportBlock): string {
       return `<p${b.muted ? ' class="muted"' : ""}>${lines(b.text)}</p>`;
     case "list":
       return `<ul>${b.items.map((i) => `<li>${lines(i)}</li>`).join("")}</ul>`;
+    case "rich":
+      return `<div class="rich">${richTextHtml(b.blocks)}</div>`;
     case "facts":
       return `<table class="facts"><tbody>${b.rows
         .map(
@@ -77,8 +80,13 @@ section { margin-bottom: 18px; }
 section.new-page { break-before: page; }
 p { margin: 0 0 8px; }
 p.muted, figcaption { color: #4b5563; font-size: 9pt; }
-ul { margin: 0 0 10px; padding-left: 18px; }
+ul, ol { margin: 0 0 10px; padding-left: 22px; }
 li { margin-bottom: 3px; }
+li > ul, li > ol { margin: 3px 0 0; }
+ol ol { list-style-type: lower-alpha; }
+ol ol ol { list-style-type: lower-roman; }
+ol ol ol ol { list-style-type: decimal; }
+.rich { margin-bottom: 8px; }
 figure { margin: 0 0 10px; break-inside: avoid; }
 figure img { display: block; width: 100%; height: auto; border: 1px solid #d5d9de; }
 figcaption { margin-top: 3px; }

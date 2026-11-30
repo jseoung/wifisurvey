@@ -16,6 +16,8 @@ export interface ReportInfo {
   summary: string;
   recommendations: string;
   notes: string;
+  /** the table of every measurement at the end; on unless turned off */
+  includeMeasurements: boolean;
 }
 
 export const REPORT_SHORT_FIELDS = [
@@ -44,6 +46,7 @@ export function defaultReportInfo(): ReportInfo {
     summary: "",
     recommendations: "",
     notes: "",
+    includeMeasurements: true,
   };
 }
 

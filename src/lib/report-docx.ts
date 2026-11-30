@@ -10,6 +10,7 @@ import {
   Footer,
   HeadingLevel,
   ImageRun,
+  LevelFormat,
   PageNumber,
   Paragraph,
   ShadingType,
@@ -21,6 +22,7 @@ import {
   type ParagraphChild,
 } from "docx";
 import type { ReportBlock, ReportModel } from "./report";
+import { MAX_LEVEL, type RichBlock, type RichRun } from "./rich-text";
 
 /** A4 in twips (1/1440 inch), and the margins. */
 const PAGE = { width: 11906, height: 16838 };
@@ -52,6 +54,103 @@ function runs(
         font: FONT,
       }),
   );
+}
+
+/* ---------- typed text with its formatting ---------- */
+
+const BULLETS = "report-bullets";
+const NUMBERS = "report-numbers";
+const LEVELS = Array.from({ length: MAX_LEVEL + 1 }, (_, i) => i);
+const BULLET_CHARS = ["\u2022", "\u25E6", "\u25AA"];
+const NUMBER_FORMATS = [
+  LevelFormat.DECIMAL,
+  LevelFormat.LOWER_LETTER,
+  LevelFormat.LOWER_ROMAN,
+];
+const listIndent = (level: number) => ({
+  left: 360 * (level + 1) + 60,
+  hanging: 300,
+});
+
+/** Bullets and numbers per level, like the preview's lists. */
+const numberingConfig = [
+  {
+    reference: BULLETS,
+    levels: LEVELS.map((level) => ({
+      level,
+      format: LevelFormat.BULLET,
+      text: BULLET_CHARS[level % BULLET_CHARS.length],
+      alignment: AlignmentType.LEFT,
+      style: { paragraph: { indent: listIndent(level) } },
+    })),
+  },
+  {
+    reference: NUMBERS,
+    levels: LEVELS.map((level) => ({
+      level,
+      format: NUMBER_FORMATS[level % NUMBER_FORMATS.length],
+      text: `%${level + 1}.`,
+      alignment: AlignmentType.LEFT,
+      style: { paragraph: { indent: listIndent(level) } },
+    })),
+  },
+];
+
+function richRuns(runs: readonly RichRun[]): TextRun[] {
+  return runs.flatMap((r) =>
+    r.text.split("\n").map(
+      (line, i) =>
+        new TextRun({
+          text: line,
+          break: i > 0 ? 1 : undefined,
+          bold: r.bold,
+          italics: r.italic,
+          underline: r.underline ? {} : undefined,
+          font: FONT,
+        }),
+    ),
+  );
+}
+
+/**
+ * Formatted text as paragraphs. Each numbered list counts from 1: a new
+ * numbering instance starts after a paragraph, after a list of the other
+ * kind at that level, and for a sub-list under each item.
+ */
+function richParagraphs(
+  blocks: readonly RichBlock[],
+  newInstance: () => number,
+): Paragraph[] {
+  // the numbering instance in use at each level, while a list goes on
+  let at: (number | undefined)[] = [];
+  let kindAt: ("bullet" | "number" | undefined)[] = [];
+  return blocks.map((b) => {
+    if (b.type === "paragraph") {
+      at = [];
+      kindAt = [];
+      return new Paragraph({
+        spacing: { after: 120 },
+        indent: b.indent ? { left: 720 * b.indent } : undefined,
+        children: richRuns(b.runs),
+      });
+    }
+    // deeper lists end when an item at a shallower level comes
+    at = at.slice(0, b.level + 1);
+    kindAt = kindAt.slice(0, b.level + 1);
+    if (kindAt[b.level] !== b.list || at[b.level] === undefined) {
+      at[b.level] = newInstance();
+      kindAt[b.level] = b.list;
+    }
+    return new Paragraph({
+      numbering: {
+        reference: b.list === "number" ? NUMBERS : BULLETS,
+        level: b.level,
+        instance: at[b.level],
+      },
+      spacing: { after: 60 },
+      children: richRuns(b.runs),
+    });
+  });
 }
 
 const imageType = (src: string): "png" | "jpg" | null =>
@@ -104,8 +203,13 @@ function factsTable(rows: [string, string][]): Table {
   });
 }
 
-function block(b: ReportBlock): (Paragraph | Table)[] {
+function block(
+  b: ReportBlock,
+  newInstance: () => number,
+): (Paragraph | Table)[] {
   switch (b.kind) {
+    case "rich":
+      return richParagraphs(b.blocks, newInstance);
     case "text":
       return [
         new Paragraph({
@@ -254,6 +358,8 @@ export function reportDocument(
   );
 
   const body: (Paragraph | Table)[] = [];
+  let instances = 0;
+  const newInstance = () => ++instances;
   model.sections.forEach((s, i) => {
     body.push(
       new Paragraph({
@@ -275,7 +381,7 @@ export function reportDocument(
         }),
       }),
     );
-    for (const b of s.blocks) body.push(...block(b));
+    for (const b of s.blocks) body.push(...block(b, newInstance));
   });
 
   const footer = new Footer({
@@ -309,6 +415,7 @@ export function reportDocument(
     styles: {
       default: { document: { run: { font: FONT, size: SIZE.body } } },
     },
+    numbering: { config: numberingConfig },
     sections: [
       { properties: { page }, children: cover },
       { properties: { page }, footers: { default: footer }, children: body },

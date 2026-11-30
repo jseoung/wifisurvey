@@ -5,9 +5,10 @@ import { FileText, ImagePlus, Printer, Sparkles, Trash2 } from "lucide-react";
 import { useSettings } from "@/components/GlobalSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/use-toast";
 import { FormRow } from "./FormRow";
+import { RichTextEditor } from "./RichTextEditor";
 import { calculateRadiusByBoundingBox } from "@/lib/radiusCalculations";
 import { detectRoaming, findIssues } from "@/lib/ap-association";
 import {
@@ -313,15 +314,15 @@ export function ReportTab() {
     help: string,
     rows: number,
   ) => (
-    <Textarea
+    <RichTextEditor
       id={`report-${key}`}
       value={info[key]}
-      maxLength={REPORT_LONG_MAX}
-      rows={rows}
-      aria-label={label}
+      onChange={(text) => setInfo({ [key]: text })}
+      label={label}
       placeholder={help}
-      onChange={(e) => setInfo({ [key]: e.target.value })}
-      data-testid={`report-${key}`}
+      maxLength={REPORT_LONG_MAX}
+      minRows={rows}
+      testId={`report-${key}`}
     />
   );
 
@@ -487,11 +488,7 @@ export function ReportTab() {
                 4,
               )}
             </FormRow>
-            <FormRow
-              id="report-recommendations"
-              label="Recommendations"
-              hint='Start lines with "- " for a bulleted list. A blank line starts a new paragraph.'
-            >
+            <FormRow id="report-recommendations" label="Recommendations">
               {area(
                 "recommendations",
                 "Recommendations",
@@ -517,6 +514,22 @@ export function ReportTab() {
                 4,
               )}
             </FormRow>
+            <label className="flex items-start gap-2.5 text-sm">
+              <Switch
+                id="report-include-measurements"
+                checked={info.includeMeasurements}
+                onCheckedChange={(on) => setInfo({ includeMeasurements: on })}
+                data-testid="report-include-measurements"
+                className="mt-0.5"
+              />
+              <span>
+                Include detailed measurements
+                <span className="block text-xs text-muted-foreground">
+                  The table of every measurement at the end. The maps, figures
+                  and findings stay either way.
+                </span>
+              </span>
+            </label>
           </section>
         </aside>
 

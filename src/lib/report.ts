@@ -3,7 +3,7 @@
  *
  * buildReport() turns a survey, the details typed on the Report tab and
  * the company profile into a ReportModel: a cover and sections of simple
- * blocks (text, lists, tables, facts, images). The preview and PDF
+ * blocks (text, lists, formatted text, tables, facts, images). The preview and PDF
  * (report-html.ts) and the Word file (report-docx.ts) both render that one
  * model, so they always say the same thing. The images are drawn in the
  * browser (report-images.ts) and passed in. No DOM and no Zod here.
@@ -26,6 +26,7 @@ import { formatMacAddress } from "./utils";
 import type { AccessPoint, ApMapping, SurveyPoint } from "./types";
 
 import { type ReportInfo, type ReportProfile } from "./report-info";
+import { parseRichText, richTextIsEmpty, type RichBlock } from "./rich-text";
 
 export * from "./report-info";
 
@@ -43,6 +44,8 @@ export interface ReportImage {
 export type ReportBlock =
   | { kind: "text"; text: string; muted?: boolean }
   | { kind: "list"; items: string[] }
+  /** what the surveyor typed, with its formatting (rich-text.ts) */
+  | { kind: "rich"; blocks: RichBlock[] }
   | { kind: "facts"; rows: [string, string][] }
   | {
       kind: "table";
@@ -228,24 +231,14 @@ const mbps = (bps: number | undefined | null) =>
     : "–";
 
 /**
- * Typed text as blocks: blank lines separate paragraphs, and a paragraph
- * whose lines all start with "-", "*" or "•" is a bulleted list.
+ * Typed text (summary, recommendations, notes) as report blocks: nothing
+ * when it is empty, else its paragraphs and lists with their formatting.
+ * Plain text from before 0.11.1 reads the same: lines starting with "- "
+ * are bullets.
  */
-export function paragraphs(text: string, muted = false): ReportBlock[] {
-  return text
-    .split(/\n\s*\n/)
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .map((t): ReportBlock => {
-      const lines = t.split("\n").map((l) => l.trim());
-      if (lines.every((l) => /^[-*•]\s+/.test(l))) {
-        return {
-          kind: "list",
-          items: lines.map((l) => l.replace(/^[-*•]\s+/, "")),
-        };
-      }
-      return { kind: "text", text: t, muted };
-    });
+export function typedText(text: string): ReportBlock[] {
+  const blocks = parseRichText(text);
+  return richTextIsEmpty(blocks) ? [] : [{ kind: "rich", blocks }];
 }
 
 export function buildReport(input: ReportInput): ReportModel {
@@ -308,7 +301,7 @@ export function buildReport(input: ReportInput): ReportModel {
     id: "summary",
     heading: "Summary",
     blocks: [
-      ...paragraphs(info.summary),
+      ...typedText(info.summary),
       { kind: "facts", rows: facts },
       { kind: "text", text: "Findings" },
       found.length
@@ -477,63 +470,64 @@ export function buildReport(input: ReportInput): ReportModel {
     });
   }
 
-  /* measurements */
+  /* measurements: the table can be left out; the figures above stay */
   const ordered = inMeasuredOrder(points);
   const speed = ordered.some(
     (p) => p.iperfData?.tcpDownload || p.iperfData?.tcpUpload,
   );
-  sections.push({
-    id: "measurements",
-    heading: "Measurements",
-    newPage: true,
-    blocks: [
-      {
-        kind: "table",
-        head: [
-          "Point",
-          "Signal",
-          "Signal (dBm)",
-          "Access point",
-          "Network",
-          "Band",
-          "Channel",
-          ...(speed ? ["Download (Mbps)", "Upload (Mbps)"] : []),
-        ],
-        rows: ordered.map((p) => {
-          const w = p.wifiData;
-          const ap = identifyAp(w.bssid, accessPoints, apMapping);
-          return [
-            p.label || p.id,
-            w.signalStrength ? `${w.signalStrength}%` : "–",
-            dbm(rssiOf(w)),
-            ap ? ap.name : "not reported",
-            w.ssid || "–",
-            band(w.band),
-            w.channel ? String(w.channel) : "–",
-            ...(speed
-              ? [
-                  mbps(p.iperfData?.tcpDownload?.bitsPerSecond),
-                  mbps(p.iperfData?.tcpUpload?.bitsPerSecond),
-                ]
-              : []),
-          ];
-        }),
-        align: [
-          "left",
-          "right",
-          "right",
-          "left",
-          "left",
-          "left",
-          "right",
-          ...(speed ? (["right", "right"] as const) : []),
-        ],
-      },
-    ],
-  });
+  if (info.includeMeasurements !== false)
+    sections.push({
+      id: "measurements",
+      heading: "Measurements",
+      newPage: true,
+      blocks: [
+        {
+          kind: "table",
+          head: [
+            "Point",
+            "Signal",
+            "Signal (dBm)",
+            "Access point",
+            "Network",
+            "Band",
+            "Channel",
+            ...(speed ? ["Download (Mbps)", "Upload (Mbps)"] : []),
+          ],
+          rows: ordered.map((p) => {
+            const w = p.wifiData;
+            const ap = identifyAp(w.bssid, accessPoints, apMapping);
+            return [
+              p.label || p.id,
+              w.signalStrength ? `${w.signalStrength}%` : "–",
+              dbm(rssiOf(w)),
+              ap ? ap.name : "not reported",
+              w.ssid || "–",
+              band(w.band),
+              w.channel ? String(w.channel) : "–",
+              ...(speed
+                ? [
+                    mbps(p.iperfData?.tcpDownload?.bitsPerSecond),
+                    mbps(p.iperfData?.tcpUpload?.bitsPerSecond),
+                  ]
+                : []),
+            ];
+          }),
+          align: [
+            "left",
+            "right",
+            "right",
+            "left",
+            "left",
+            "left",
+            "right",
+            ...(speed ? (["right", "right"] as const) : []),
+          ],
+        },
+      ],
+    });
 
   /* recommendations and notes */
-  const recs = paragraphs(info.recommendations);
+  const recs = typedText(info.recommendations);
   if (recs.length) {
     sections.push({
       id: "recommendations",
@@ -542,7 +536,7 @@ export function buildReport(input: ReportInput): ReportModel {
       blocks: recs,
     });
   }
-  const notes = paragraphs(info.notes);
+  const notes = typedText(info.notes);
   if (notes.length) {
     sections.push({
       id: "notes",

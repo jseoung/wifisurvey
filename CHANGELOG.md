@@ -2,6 +2,30 @@
 
 _This section follows the precepts of [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) so that future readers can understand the state and evolution of the project._
 
+## Version 0.11.1 - 2026-11-30
+
+### Fixed
+
+* **Survey points: Next and Previous did nothing.** A survey with more than
+  25 points showed only the first page. The table now pages through every
+  point, goes back to the first page when filtering or sorting, and shows
+  the page before when the points on the last page are deleted.
+
+### Added
+
+* **Formatting in the report's summary, recommendations and notes**: bold,
+  italic, underline, bulleted and numbered lists nested up to six levels,
+  indent and outdent, paragraphs and line breaks, from a toolbar or the
+  usual keys (Ctrl+B / I / U, Tab and Shift+Tab in a list). Pasting from
+  Word or a web page keeps that formatting and drops the rest (fonts,
+  sizes, colours, pictures, links). The preview, the PDF and the Word file
+  show the same formatting; the Word file uses real Word lists. The text
+  is still stored as a string in the survey file, and text typed in 0.11.0
+  (lines starting with `- ` as bullets) reads as before.
+* **Include detailed measurements** on the Report tab: switch it off to
+  leave the table of every measurement out of the report. On by default
+  and saved with the survey; the maps, figures and findings don't change.
+
 ## Version 0.11.0 - 2026-11-24
 
 ### Added

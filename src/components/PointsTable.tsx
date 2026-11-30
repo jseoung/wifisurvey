@@ -20,6 +20,7 @@ import {
   ColumnDef,
   flexRender,
   ColumnVisibilityState,
+  PaginationState,
   RowSelectionState,
   SortingState,
 } from "@tanstack/react-table";
@@ -146,6 +147,13 @@ const SurveyPointsTable: React.FC<SurveyPointsTableProps> = ({
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [globalFilter, setGlobalFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
+  // The page is held here and reset by hand (autoResetPageIndex is off):
+  // the rows are rebuilt on every render, which the table took for new data
+  // and went back to page 1, so Next never left it.
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 25,
+  });
   const [columnVisibility, setColumnVisibility] =
     useState<ColumnVisibilityState>({
       // the point's id: the Name column shows it until a point is named
@@ -354,7 +362,13 @@ const SurveyPointsTable: React.FC<SurveyPointsTableProps> = ({
     features,
     data: rows,
     columns,
-    state: { rowSelection, globalFilter, columnVisibility, sorting },
+    state: {
+      rowSelection,
+      globalFilter,
+      columnVisibility,
+      sorting,
+      pagination,
+    },
     enableRowSelection: true,
     // Selection is keyed by point id, not by row index
     getRowId: (row) => row.id,
@@ -365,10 +379,23 @@ const SurveyPointsTable: React.FC<SurveyPointsTableProps> = ({
     },
     onRowSelectionChange: setRowSelection,
     onColumnVisibilityChange: setColumnVisibility,
-    onGlobalFilterChange: setGlobalFilter,
-    onSortingChange: setSorting,
-    initialState: { pagination: { pageIndex: 0, pageSize: 25 } },
+    onGlobalFilterChange: (updater) => {
+      setGlobalFilter(updater);
+      setPagination((p) => ({ ...p, pageIndex: 0 }));
+    },
+    onSortingChange: (updater) => {
+      setSorting(updater);
+      setPagination((p) => ({ ...p, pageIndex: 0 }));
+    },
+    onPaginationChange: setPagination,
+    autoResetPageIndex: false,
   });
+
+  // Deleting the last points on the last page: show the page before it
+  const pageCount = table.getPageCount();
+  if (pagination.pageIndex > 0 && pagination.pageIndex >= pageCount) {
+    setPagination({ ...pagination, pageIndex: Math.max(0, pageCount - 1) });
+  }
 
   const selectedPoints = rows
     .filter((r) => rowSelection[r.id])
@@ -611,10 +638,12 @@ const SurveyPointsTable: React.FC<SurveyPointsTableProps> = ({
       )}
 
       {table.getPageCount() > 1 && (
-        <div className="flex items-center justify-end gap-2 text-sm">
+        <div
+          className="flex items-center justify-end gap-2 text-sm"
+          data-testid="points-pager"
+        >
           <span className="tabular text-muted-foreground">
-            Page {table.state.pagination.pageIndex + 1} of{" "}
-            {table.getPageCount()}
+            Page {pagination.pageIndex + 1} of {table.getPageCount()}
           </span>
           <Button
             variant="outline"

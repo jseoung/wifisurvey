@@ -10,10 +10,10 @@ import {
   buildReport,
   defaultReportInfo,
   defaultReportProfile,
-  paragraphs,
   reportDate,
   signalStats,
   suggestRecommendations,
+  typedText,
   type ReportInput,
 } from "@/lib/report";
 import { escapeHtml, reportHtml } from "@/lib/report-html";
@@ -166,10 +166,40 @@ describe("buildReport", () => {
     const recs = model.sections.find((s) => s.id === "recommendations");
     expect(recs?.blocks).toEqual([
       {
-        kind: "list",
-        items: ["Add a node in the store room", "Enable 802.11r"],
+        kind: "rich",
+        blocks: [
+          {
+            type: "item",
+            list: "bullet",
+            level: 0,
+            runs: [{ text: "Add a node in the store room" }],
+          },
+          {
+            type: "item",
+            list: "bullet",
+            level: 0,
+            runs: [{ text: "Enable 802.11r" }],
+          },
+        ],
       },
     ]);
+  });
+
+  it("leaves the measurements table out when asked, and nothing else", () => {
+    const m = buildReport(
+      input({
+        info: { ...input().info, includeMeasurements: false },
+      }),
+    );
+    expect(m.sections.map((s) => s.id)).toEqual([
+      "summary",
+      "access-points",
+      "roaming",
+      "recommendations",
+    ]);
+    // the figures and findings are the same with or without the table
+    expect(m.sections[0]).toEqual(model.sections[0]);
+    expect(reportHtml(m)).not.toContain('id="measurements"');
   });
 
   it("skips empty recommendations and notes, and maps it has no image for", () => {
@@ -193,11 +223,14 @@ describe("buildReport", () => {
 });
 
 describe("report helpers", () => {
-  it("paragraphs: blank lines split, list lines become lists", () => {
-    expect(paragraphs("One.\n\nTwo\nlines.\n\n* a\n* b")).toEqual([
-      { kind: "text", text: "One.", muted: false },
-      { kind: "text", text: "Two\nlines.", muted: false },
-      { kind: "list", items: ["a", "b"] },
+  it("typedText: nothing when empty, else the formatted blocks", () => {
+    expect(typedText("")).toEqual([]);
+    expect(typedText("  \n\n ")).toEqual([]);
+    const [b] = typedText("One **bold** word.\n\n- a\n  1. b");
+    expect(b.kind === "rich" && b.blocks.map((x) => x.type)).toEqual([
+      "paragraph",
+      "item",
+      "item",
     ]);
   });
 
@@ -304,6 +337,42 @@ describe("reportDocument", () => {
     }
     expect(unzip(buf, "word/footer1.xml")).toContain("PAGE");
   });
+
+  it("keeps the typed formatting: bold, italic, underline, nested lists", async () => {
+    const m = buildReport(
+      input({
+        info: {
+          ...input().info,
+          recommendations: [
+            "Do **this** and *that* and ++this++.",
+            "",
+            "1. First",
+            "  - nested bullet",
+            "1. Second",
+            "",
+            "> indented",
+          ].join("\n"),
+        },
+      }),
+    );
+    const buf = await Packer.toBuffer(reportDocument(m));
+    const doc = unzip(buf, "word/document.xml");
+    expect(doc).toMatch(/<w:b\/>(?:(?!<\/w:r>).)*this/s);
+    expect(doc).toMatch(/<w:i\/>(?:(?!<\/w:r>).)*that/s);
+    expect(doc).toMatch(/<w:u w:val="single"\/>(?:(?!<\/w:r>).)*this/s);
+    // First and Second share one numbered list; the bullet is a level below
+    // the last three list paragraphs are the typed ones (Findings come before)
+    const numIds = [
+      ...doc.matchAll(/<w:ilvl w:val="(\d)"\/><w:numId w:val="(\d+)"\/>/g),
+    ].slice(-3);
+    expect(numIds.map((x) => x[1])).toEqual(["0", "1", "0"]);
+    expect(numIds[0][2]).toBe(numIds[2][2]);
+    expect(numIds[1][2]).not.toBe(numIds[0][2]);
+    expect(doc).toContain('<w:ind w:left="720"/>');
+    const numbering = unzip(buf, "word/numbering.xml");
+    expect(numbering).toContain('w:val="decimal"');
+    expect(numbering).toContain('w:val="bullet"');
+  });
 });
 
 describe("stored report details and profile", () => {
@@ -332,6 +401,33 @@ describe("stored report details and profile", () => {
     expect(survey?.report.notes).toHaveLength(10_000);
   });
 
+  it("measurements are included unless the survey says not", () => {
+    const { report: _, ...old } = defaultSurvey("plan.png");
+    expect(parseSurveyFile(old, "plan.png")?.report.includeMeasurements).toBe(
+      true,
+    );
+    const withOld = {
+      ...defaultSurvey("plan.png"),
+      report: { client: "Acme" }, // saved by 0.11.0: no such field
+    };
+    expect(
+      parseSurveyFile(withOld, "plan.png")?.report.includeMeasurements,
+    ).toBe(true);
+    for (const [stored, loaded] of [
+      [false, false],
+      [true, true],
+      ["no", true],
+    ] as const) {
+      const survey = {
+        ...defaultSurvey("plan.png"),
+        report: { ...defaultReportInfo(), includeMeasurements: stored },
+      };
+      expect(
+        parseSurveyFile(survey, "plan.png")?.report.includeMeasurements,
+      ).toBe(loaded);
+    }
+  });
+
   it("the settings patch takes the whole report, strictly", () => {
     const report = {
       ...defaultReportInfo(),
@@ -346,6 +442,11 @@ describe("stored report details and profile", () => {
     ).toBe(false);
     expect(
       settingsPatchSchema.safeParse({ report: { client: "Acme" } }).success,
+    ).toBe(false);
+    expect(
+      settingsPatchSchema.safeParse({
+        report: { ...report, includeMeasurements: "yes" },
+      }).success,
     ).toBe(false);
   });
 

@@ -439,7 +439,8 @@ const reportInfoFields = {
   summary: longText,
   recommendations: longText,
   notes: longText,
-} satisfies Record<keyof ReportInfo, z.ZodType<string>>;
+  includeMeasurements: z.boolean(),
+} satisfies Record<keyof ReportInfo, z.ZodType<string | boolean>>;
 
 /** A stored report: each bad or missing field is empty; long text is cut. */
 const reportInfoLenient = z
@@ -461,6 +462,8 @@ const reportInfoLenient = z
     if (ymdDate.safeParse(value.surveyDate).success) {
       info.surveyDate = value.surveyDate as string;
     }
+    // on unless it was turned off (surveys from before 0.11.1 have none)
+    if (value.includeMeasurements === false) info.includeMeasurements = false;
     return info;
   });
 

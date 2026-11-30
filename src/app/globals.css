@@ -275,3 +275,48 @@
     }
   }
 }
+
+/* The report's text editor (RichTextEditor.tsx): lists and paragraphs as
+   the report shows them; Tailwind's reset takes their spacing away. */
+@layer components {
+  .rich-editor p {
+    margin: 0 0 0.5rem;
+  }
+  .rich-editor p:last-child {
+    margin-bottom: 0;
+  }
+  .rich-editor ul,
+  .rich-editor ol {
+    margin: 0 0 0.5rem;
+    padding-left: 1.5rem;
+  }
+  .rich-editor li > ul,
+  .rich-editor li > ol,
+  .rich-editor ul ul,
+  .rich-editor ol ol {
+    margin: 0;
+  }
+  .rich-editor ul {
+    list-style: disc;
+  }
+  .rich-editor ul ul {
+    list-style: circle;
+  }
+  .rich-editor ul ul ul {
+    list-style: square;
+  }
+  .rich-editor ol {
+    list-style: decimal;
+  }
+  .rich-editor ol ol {
+    list-style: lower-alpha;
+  }
+  .rich-editor ol ol ol {
+    list-style: lower-roman;
+  }
+  .rich-editor blockquote {
+    margin: 0 0 0 2em;
+    border: none;
+    padding: 0;
+  }
+}

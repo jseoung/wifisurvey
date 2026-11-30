@@ -428,6 +428,59 @@ test.describe("with sample points", () => {
   });
 });
 
+test("the points table pages through every point", async ({ page }) => {
+  const name = await uploadFloorplan(page);
+  await gotoTab(page, "floorplan");
+  for (let i = 1; i <= 3; i++) {
+    await page.getByTestId("add-sample-points").click();
+    await readSurvey(page, name, (s) => s.surveyPoints.length === 24 * i);
+  }
+
+  await gotoTab(page, "points");
+  const rows = page.getByTestId("points-row");
+  const pager = page.getByTestId("points-pager");
+  const next = pager.getByRole("button", { name: "Next" });
+  const previous = pager.getByRole("button", { name: "Previous" });
+  await expect(rows).toHaveCount(25);
+  await expect(pager).toContainText("Page 1 of 3");
+  await expect(previous).toBeDisabled();
+  const firstOnPage1 = await rows.first().textContent();
+
+  await next.click();
+  await expect(pager).toContainText("Page 2 of 3");
+  await expect(rows).toHaveCount(25);
+  await expect(rows.first()).not.toHaveText(firstOnPage1!);
+
+  await next.click();
+  await expect(pager).toContainText("Page 3 of 3");
+  await expect(rows).toHaveCount(22);
+  await expect(next).toBeDisabled();
+
+  await previous.click();
+  await expect(pager).toContainText("Page 2 of 3");
+  await previous.click();
+  await expect(pager).toContainText("Page 1 of 3");
+  await expect(rows.first()).toHaveText(firstOnPage1!);
+
+  // deleting every point on the last page shows the page before it
+  await next.click();
+  await next.click();
+  await page.getByLabel("Select all rows on this page").click();
+  await page.getByTestId("delete-selected").click();
+  await page
+    .getByRole("button", { name: "Delete", exact: true })
+    .last()
+    .click();
+  await expect(pager).toContainText("Page 2 of 2");
+  await expect(rows).toHaveCount(25);
+  await readSurvey(page, name, (s) => s.surveyPoints.length === 50);
+
+  // filtering goes back to the first page
+  await page.getByLabel("Filter points").fill("Point_1");
+  await expect(pager).toBeHidden(); // Point_1, Point_10..19 fit on one page
+  await expect(rows).toHaveCount(11);
+});
+
 test("a signal-only survey hides speed maps and columns", async ({ page }) => {
   await uploadFloorplan(page);
   await gotoTab(page, "floorplan");

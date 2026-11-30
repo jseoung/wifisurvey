@@ -350,7 +350,9 @@ a marker lists the BSSID, else its name under **Access point names**, else
 the BSSID; the CSV's `access_point` column has the name. The CSV has it in the `label` column. The
 download and upload columns appear once a point has a speed reading.
 A test that did not run shows as "—" (an empty cell in the CSV); a test
-that ran and got nothing through shows as 0, a real dead spot.
+that ran and got nothing through shows as 0, a real dead spot. The table
+shows 25 points a page: **Previous** and **Next** below it move between
+pages, and filtering or sorting goes back to the first page.
 
 ## Report
 
@@ -365,11 +367,25 @@ exactly as it will print, and follows what you type.
   app, in `data/report-profile.json`, not in a survey.
 * **This survey**: client, site, address, survey date (the day of the last
   measurement until you pick one) and surveyor, saved with the survey.
-* **Summary**, **Recommendations** and **Additional notes**: free text. A
-  blank line starts a new paragraph; lines starting with `- ` become a
-  bulleted list. **Suggest from the findings** adds recommendations for what
-  the survey found (weak spots, late roams, ping-pongs, measurements without
-  a BSSID) for you to edit. Sections left empty are left out of the report.
+* **Summary**, **Recommendations** and **Additional notes**: text with
+  simple formatting. The toolbar above each box has bold, italic, underline,
+  bulleted and numbered lists, and decrease or increase indent; **Ctrl+B**,
+  **Ctrl+I** and **Ctrl+U** work too. In a list, **Tab** nests the item
+  under the one before (up to six levels) and **Shift+Tab** brings it back.
+  **Enter** starts a new paragraph or list item, **Shift+Enter** a new line
+  in the same one. Pasting from Word, Outlook or a web page keeps
+  paragraphs, lists (Word's too), bold, italic and underline, and drops
+  everything else: fonts, sizes, colours, pictures and links (their text
+  stays). The formatting is the same in the preview, the PDF and the Word
+  file. Text typed in version 0.11.0, with lines starting with `- ` for
+  bullets, shows as a bulleted list. **Suggest from the findings** adds
+  recommendations for what the survey found (weak spots, late roams,
+  ping-pongs, measurements without a BSSID) for you to edit. Sections left
+  empty are left out of the report.
+* **Include detailed measurements**: on by default. Switch it off to leave
+  the table of every measurement out of the report (the preview, the PDF
+  and the Word file); the maps, figures and findings are the same either
+  way, and the measurements stay in the survey. Saved with the survey.
 
 The report has a cover page (logo, company, client, site, date, surveyor),
 then:
@@ -385,7 +401,8 @@ then:
 4. **Access point association and roaming**: the association areas and
    boundaries, the roaming events map, and a table of every roaming event.
 5. **Measurements**: every measurement in use, in the order taken, with its
-   signal, access point, network, band, channel and speed if measured.
+   signal, access point, network, band, channel and speed if measured
+   (unless **Include detailed measurements** is off).
 6. **Recommendations** and **Additional notes**.
 
 The maps always show every access point, whatever is hidden on the Heat maps
