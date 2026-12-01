@@ -2,6 +2,54 @@
 
 _This section follows the precepts of [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) so that future readers can understand the state and evolution of the project._
 
+## Version 0.12.0 - 2026-11-30
+
+### Added
+
+* **Access points nearby** (Settings → Measurement, off by default): each
+  measurement can also scan for every access point the computer sees and
+  save them with the point: network, BSSID, signal, channel, band, Wi-Fi
+  standard and security, as the system reports them. The scan runs before
+  the speed test so it doesn't slow it down. Signals reported as a
+  percentage (Linux, Windows' netsh fallback) are saved as estimated, and
+  a failed scan is saved as failed with the point kept. A point's details
+  list what it saw, and the CSV export has five new columns at the end
+  (`nearby_aps`, `nearby_same_network`, `best_other_bssid`,
+  `best_other_rssi_dbm`, `nearby_rssi_source`). AI agents can switch it on
+  with `update_settings` (`scanNearby`). This is the data the coming
+  heat maps (strongest and second access point, channel overlap,
+  connected versus strongest) will be drawn from.
+
+* **Report filters** (Report tab → What the report covers): report on part
+  of the survey by network, access point, BSSID, band, channel, channel
+  width and signal range. All figures, maps, tables, findings and
+  suggested recommendations follow the filter; the cover and summary say
+  what the report covers, and the file name carries the filter. Roaming
+  is still detected over the whole survey, so a filter never makes up a
+  roam. The survey keeps every measurement. A survey mode choice (normal
+  roaming or locked) is there for when measurements record an access point
+  lock; until then all are normal roaming.
+* **Maps and sections** switches on the Report tab: leave out the signal,
+  access point locations, association or roaming maps, and add two new
+  sections: **Coverage map per access point** (one heat map per access
+  point, from the connected readings and the nearby scans, saying where it
+  wasn't heard or isn't known) and **Link rates and throughput** (channel
+  width, negotiated send and receive link rates and measured download and
+  upload, average, lowest and highest, by access point, BSSID and band).
+* The **receive link rate** is now recorded on Windows and Linux, and the
+  report's measurements table shows channel width and link rates where they
+  were recorded.
+
+### Compatibility
+
+* Reports of earlier surveys look the same: no filter, the same maps,
+  and the new sections off. The measurements table gains width and link
+  rate columns when the measurements have them, and the summary states the
+  survey mode.
+* Survey files from earlier versions open unchanged: their points have no
+  scan and scanning starts off. A file saved by 0.12 opens in 0.11 too,
+  but 0.11 drops the scans, the report filter and the new settings if it saves the file again.
+
 ## Version 0.11.1 - 2026-11-30
 
 ### Fixed
