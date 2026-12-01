@@ -9,7 +9,6 @@
  * browser (report-images.ts) and passed in. No DOM and no Zod here.
  */
 import {
-  detectRoaming,
   findIssues,
   identifyAp,
   inMeasuredOrder,
@@ -27,6 +26,16 @@ import type { AccessPoint, ApMapping, SurveyPoint } from "./types";
 
 import { type ReportInfo, type ReportProfile } from "./report-info";
 import { parseRichText, richTextIsEmpty, type RichBlock } from "./rich-text";
+import {
+  apCoverage,
+  coverageAps,
+  describeFilter,
+  filterOptions,
+  performanceBy,
+  reportScope,
+  type PerformanceRow,
+  type Spread,
+} from "./report-filter";
 
 export * from "./report-info";
 
@@ -214,14 +223,19 @@ export interface ReportInput {
   info: ReportInfo;
   profile: ReportProfile;
   floorplanName: string;
-  /** the measurements in use (switched-off ones are left out) */
+  /**
+   * the measurements in use (switched-off ones are left out), before the
+   * report's filter (info.filter), which buildReport applies
+   */
   points: readonly SurveyPoint[];
   accessPoints: readonly AccessPoint[];
   apMapping: readonly ApMapping[];
-  /** the maps, by what they show */
+  /** the maps, by what they show, drawn from the filtered measurements */
   images: Partial<
     Record<"signal" | "locations" | "association" | "roaming", ReportImage>
   >;
+  /** the coverage map of each access point, by its key (report-filter.ts) */
+  coverageImages?: Record<string, ReportImage>;
 }
 
 const band = (b: number) => (b ? `${b} GHz` : "–");
@@ -241,10 +255,61 @@ export function typedText(text: string): ReportBlock[] {
   return richTextIsEmpty(blocks) ? [] : [{ kind: "rich", blocks }];
 }
 
+const spreadText = (s: Spread | null, digits = 0) =>
+  s
+    ? s.n > 1
+      ? `${s.avg.toFixed(digits)} (${s.min.toFixed(digits)}–${s.max.toFixed(digits)})`
+      : s.avg.toFixed(digits)
+    : "not recorded";
+
+function performanceTable(rows: PerformanceRow[], first: string): ReportBlock {
+  const withDetail = rows.some((r) => r.detail);
+  return {
+    kind: "table",
+    head: [
+      first,
+      ...(withDetail ? ["Details"] : []),
+      "Measurements",
+      "Channel width",
+      "Link rate, send (Mbps)",
+      "Link rate, receive (Mbps)",
+      "Download (Mbps)",
+      "Upload (Mbps)",
+    ],
+    rows: rows.map((r) => [
+      r.label,
+      ...(withDetail ? [r.detail || "–"] : []),
+      String(r.count),
+      r.widths.length
+        ? r.widths.map((w) => `${w} MHz`).join(", ")
+        : "not reported",
+      spreadText(r.txRate),
+      spreadText(r.rxRate),
+      spreadText(r.download, 1),
+      spreadText(r.upload, 1),
+    ]),
+    align: [
+      "left",
+      ...(withDetail ? (["left"] as const) : []),
+      "right",
+      "left",
+      "right",
+      "right",
+      "right",
+      "right",
+    ],
+  };
+}
+
 export function buildReport(input: ReportInput): ReportModel {
-  const { info, profile, points, accessPoints, apMapping, images } = input;
+  const { info, profile, accessPoints, apMapping, images } = input;
+  const layers = info.layers;
+  const options = filterOptions(input.points, accessPoints, apMapping);
+  const scope = reportScope(input.points, info.filter, accessPoints, apMapping);
+  const points = scope.points;
+  const scopeLines = describeFilter(info.filter, options);
   const palette = apPalette(points, accessPoints, apMapping);
-  const events = detectRoaming(points, accessPoints, apMapping);
+  const events = scope.events;
   const aps = summarizeAps(points, accessPoints, apMapping, events, palette);
   const findings = findIssues(points, accessPoints, apMapping, events);
   const stats = signalStats(points);
@@ -263,13 +328,24 @@ export function buildReport(input: ReportInput): ReportModel {
   add("Surveyor", info.surveyor);
   add("Prepared by", profile.companyName);
   add("Floor plan", input.floorplanName);
+  if (scope.filtered) {
+    add(
+      "Report covers",
+      `${points.length} of ${scope.total} measurements (${scopeLines.join("; ")})`,
+    );
+  }
 
   const sections: ReportSection[] = [];
 
   /* summary */
   const roams = events.filter((e) => e.kind === "roam").length;
   const facts: [string, string][] = [
-    ["Measurements", String(stats.points)],
+    [
+      "Measurements",
+      scope.filtered
+        ? `${stats.points} of ${scope.total} (filtered)`
+        : String(stats.points),
+    ],
     ["Average signal", dbm(stats.avg)],
     [
       "Weakest / strongest",
@@ -296,12 +372,43 @@ export function buildReport(input: ReportInput): ReportModel {
   if (aps.unknown) {
     facts.push(["Measurements without a BSSID", String(aps.unknown)]);
   }
+  // the app can't lock to an access point while measuring yet
+  facts.push(["Survey mode", "Normal roaming (no access point lock recorded)"]);
   const found = findingsText(findings);
+  const scopeBlocks: ReportBlock[] = scope.filtered
+    ? [
+        { kind: "text", text: "Report scope" },
+        {
+          kind: "list",
+          items: [
+            `This report covers ${points.length} of the survey's ${scope.total} measurements: those matching every line below. The figures, maps, tables and findings are from these measurements only.`,
+            ...scopeLines,
+          ],
+        },
+      ]
+    : [];
+  if (scope.filtered && !points.length) {
+    sections.push({
+      id: "summary",
+      heading: "Summary",
+      blocks: [
+        ...typedText(info.summary),
+        ...scopeBlocks,
+        {
+          kind: "text",
+          text: "No measurement matches the report filters, so there are no figures, maps or findings.",
+          muted: true,
+        },
+      ],
+    });
+    return finish(info, profile, input.floorplanName, site, cover, sections);
+  }
   sections.push({
     id: "summary",
     heading: "Summary",
     blocks: [
       ...typedText(info.summary),
+      ...scopeBlocks,
       { kind: "facts", rows: facts },
       { kind: "text", text: "Findings" },
       found.length
@@ -315,7 +422,7 @@ export function buildReport(input: ReportInput): ReportModel {
   });
 
   /* coverage */
-  if (images.signal) {
+  if (layers.signal && images.signal) {
     sections.push({
       id: "coverage",
       heading: "Signal coverage",
@@ -365,7 +472,7 @@ export function buildReport(input: ReportInput): ReportModel {
     ];
   });
   const apBlocks: ReportBlock[] = [];
-  if (images.locations)
+  if (layers.locations && images.locations)
     apBlocks.push({ kind: "image", image: images.locations });
   if (apRows.length) {
     // the model only when some access point has one
@@ -420,7 +527,7 @@ export function buildReport(input: ReportInput): ReportModel {
 
   /* association and roaming */
   const roamBlocks: ReportBlock[] = [];
-  if (images.association) {
+  if (layers.association && images.association) {
     roamBlocks.push({ kind: "image", image: images.association });
     roamBlocks.push({
       kind: "text",
@@ -428,10 +535,10 @@ export function buildReport(input: ReportInput): ReportModel {
       muted: true,
     });
   }
-  if (images.roaming && events.length) {
+  if (layers.roaming && images.roaming && events.length) {
     roamBlocks.push({ kind: "image", image: images.roaming });
   }
-  if (events.length) {
+  if (layers.roaming && events.length) {
     const pointName = new Map(points.map((p) => [p.id, p.label || p.id]));
     roamBlocks.push({
       kind: "table",
@@ -454,7 +561,7 @@ export function buildReport(input: ReportInput): ReportModel {
         e.flags.map((f) => ROAM_FLAG_TITLES[f]).join("; "),
       ]),
     });
-  } else if (aps.identified) {
+  } else if (layers.roaming && aps.identified) {
     roamBlocks.push({
       kind: "text",
       text: "The device stayed on one access point and band for the whole survey.",
@@ -470,11 +577,115 @@ export function buildReport(input: ReportInput): ReportModel {
     });
   }
 
+  /* coverage of each access point, from the nearby scans */
+  if (layers.apCoverage) {
+    const coverBlocks: ReportBlock[] = [
+      {
+        kind: "text",
+        text: options.hasScans
+          ? "Each map shows one access point's signal wherever it was heard: the connected reading where the device was on it, else the scan of access points nearby taken with the measurement (its strongest radio that matches the report filters). Measurements that didn't hear it, or have no scan, are left off its map: its signal there is not known."
+          : "No measurement in this survey has a scan of the access points nearby (Settings → Access points nearby), so each map only shows where the device was connected to that access point.",
+        muted: true,
+      },
+    ];
+    for (const ap of coverageAps(
+      points,
+      info.filter,
+      options,
+      accessPoints,
+      apMapping,
+    )) {
+      const c = apCoverage(
+        input.points,
+        ap.key,
+        ap.name,
+        info.filter,
+        accessPoints,
+        apMapping,
+      );
+      const image = input.coverageImages?.[ap.key];
+      coverBlocks.push({ kind: "text", text: ap.name });
+      if (image && c.heard) coverBlocks.push({ kind: "image", image });
+      coverBlocks.push({
+        kind: "facts",
+        rows: [
+          ["Heard at", `${c.heard} of ${input.points.length} measurements`],
+          ["Not heard (scan without it)", String(c.notHeard)],
+          ["Not known (no scan)", String(c.unknown)],
+          ...(c.estimated
+            ? ([
+                [
+                  "Signal values",
+                  "some estimated from a percentage (Linux scan)",
+                ],
+              ] as [string, string][])
+            : []),
+        ],
+      });
+    }
+    sections.push({
+      id: "ap-coverage",
+      heading: "Coverage by access point",
+      newPage: true,
+      blocks: coverBlocks,
+    });
+  }
+
+  /* link rates and throughput */
+  if (layers.performance) {
+    const anySpeed = points.some(
+      (p) => p.iperfData?.tcpDownload || p.iperfData?.tcpUpload,
+    );
+    sections.push({
+      id: "performance",
+      heading: "Link rates and throughput",
+      newPage: true,
+      blocks: [
+        {
+          kind: "text",
+          text: 'The link rate is the rate the computer and access point negotiated, as the operating system reported it at the measurement: the most the connection could carry, not what got through. Download and upload are the throughput actually measured with iperf3. Each cell is the average with the lowest and highest in brackets. "Not recorded" means no measurement in that group has the value (Windows doesn\'t report the channel width; the receive rate is recorded from version 0.12 on Windows and Linux).',
+          muted: true,
+        },
+        ...(anySpeed
+          ? []
+          : ([
+              {
+                kind: "text",
+                text: "Throughput wasn't measured: these measurements are signal only.",
+                muted: true,
+              },
+            ] as ReportBlock[])),
+        { kind: "text", text: "By access point" },
+        performanceTable(
+          performanceBy(points, "ap", accessPoints, apMapping),
+          "Access point",
+        ),
+        { kind: "text", text: "By BSSID" },
+        performanceTable(
+          performanceBy(points, "bssid", accessPoints, apMapping),
+          "BSSID",
+        ),
+        { kind: "text", text: "By band" },
+        performanceTable(
+          performanceBy(points, "band", accessPoints, apMapping),
+          "Band",
+        ),
+      ],
+    });
+  }
+
   /* measurements: the table can be left out; the figures above stay */
   const ordered = inMeasuredOrder(points);
   const speed = ordered.some(
     (p) => p.iperfData?.tcpDownload || p.iperfData?.tcpUpload,
   );
+  // only when some measurement recorded them
+  const width = ordered.some((p) => p.wifiData.channelWidth > 0);
+  const linkRate = ordered.some(
+    (p) => p.wifiData.txRate > 0 || (p.wifiData.rxRate ?? 0) > 0,
+  );
+  const rate = (n: number | undefined) =>
+    n && n > 0 ? String(Math.round(n)) : "–";
   if (info.includeMeasurements !== false)
     sections.push({
       id: "measurements",
@@ -491,6 +702,8 @@ export function buildReport(input: ReportInput): ReportModel {
             "Network",
             "Band",
             "Channel",
+            ...(width ? ["Width"] : []),
+            ...(linkRate ? ["Link rate send / receive (Mbps)"] : []),
             ...(speed ? ["Download (Mbps)", "Upload (Mbps)"] : []),
           ],
           rows: ordered.map((p) => {
@@ -504,6 +717,10 @@ export function buildReport(input: ReportInput): ReportModel {
               w.ssid || "–",
               band(w.band),
               w.channel ? String(w.channel) : "–",
+              ...(width
+                ? [w.channelWidth ? `${w.channelWidth} MHz` : "–"]
+                : []),
+              ...(linkRate ? [`${rate(w.txRate)} / ${rate(w.rxRate)}`] : []),
               ...(speed
                 ? [
                     mbps(p.iperfData?.tcpDownload?.bitsPerSecond),
@@ -520,6 +737,8 @@ export function buildReport(input: ReportInput): ReportModel {
             "left",
             "left",
             "right",
+            ...(width ? (["right"] as const) : []),
+            ...(linkRate ? (["right"] as const) : []),
             ...(speed ? (["right", "right"] as const) : []),
           ],
         },
@@ -527,6 +746,18 @@ export function buildReport(input: ReportInput): ReportModel {
     });
 
   /* recommendations and notes */
+  return finish(info, profile, input.floorplanName, site, cover, sections);
+}
+
+/** The typed sections at the end, the title and the footer */
+function finish(
+  info: ReportInfo,
+  profile: ReportProfile,
+  floorplanName: string,
+  site: string,
+  cover: [string, string][],
+  sections: ReportSection[],
+): ReportModel {
   const recs = typedText(info.recommendations);
   if (recs.length) {
     sections.push({
@@ -549,12 +780,12 @@ export function buildReport(input: ReportInput): ReportModel {
   const footerParts = [
     profile.companyName.trim(),
     info.client.trim(),
-    site || input.floorplanName,
+    site || floorplanName,
   ].filter(Boolean);
 
   return {
     title: "Wi-Fi survey report",
-    subtitle: site || input.floorplanName,
+    subtitle: site || floorplanName,
     companyName: profile.companyName.trim(),
     logo: profile.logo,
     cover,

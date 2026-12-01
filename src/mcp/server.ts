@@ -323,6 +323,8 @@ export function createMcpServer(client: AppClient, version: string): McpServer {
               "The speed test (iperf3) server, used when measureSpeed is true.",
             udpTests:
               "true: each point also runs the fixed-rate (UDP) tests for jitter and lost packets; false: TCP download and upload only.",
+            scanNearby:
+              "true: each point also scans for the access points nearby and saves them (point.nearby); false: no scan.",
             radiusDivider: `Heat spot radius in floor-plan pixels; null is automatic (currently ${radius}px${automatic ? ", automatic" : ""}).`,
             heatmapRanges:
               "Fixed colour scales per map, in display units (signal %, Mbps, ms, counts). Maps without one scale automatically.",
@@ -371,6 +373,12 @@ export function createMcpServer(client: AppClient, version: string): McpServer {
           .optional()
           .describe(
             "true: also run the fixed-rate (UDP) download and upload tests, for jitter and lost packets (doubles the time per point); false: TCP download and upload only",
+          ),
+        scanNearby: z
+          .boolean()
+          .optional()
+          .describe(
+            "true: also scan for the access points nearby at each point and save them with it (adds a few seconds per point); false: no scan",
           ),
         iperfCommands: z
           .object({

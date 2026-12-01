@@ -7,9 +7,9 @@
  */
 import {
   apPalette,
-  detectRoaming,
   inMeasuredOrder,
   summarizeAps,
+  type RoamEvent,
 } from "./ap-association";
 import { renderApMap, SIGNAL_SCALE_KEY } from "./ap-map-draw";
 import { AP_LAYER_TITLES, defaultApView, type ApLayer } from "./ap-view";
@@ -45,26 +45,38 @@ function imageSize(src: string): Promise<{ width: number; height: number }> {
   });
 }
 
+/** What the report's maps are drawn from (report-filter.ts) */
+export interface ReportMapInput {
+  /** the measurements the report covers */
+  points: readonly SurveyPoint[];
+  /** the roaming events to or from them */
+  events: readonly RoamEvent[];
+  /** the coverage maps to draw: each access point's readings */
+  coverage: { key: string; name: string; points: readonly SurveyPoint[] }[];
+}
+
 /** Draw the report's maps; a map that can't be drawn is left out. */
 export async function renderReportImages(
   settings: HeatmapSettings,
-  points: readonly SurveyPoint[],
+  input: ReportMapInput,
   radius: number,
-): Promise<ReportInput["images"]> {
+): Promise<{
+  images: ReportInput["images"];
+  coverageImages: Record<string, ReportImage>;
+}> {
   const { accessPoints, apMapping } = settings;
+  const { points, events } = input;
   const palette = apPalette(points, accessPoints, apMapping);
-  const events = detectRoaming(points, accessPoints, apMapping);
-  const summary = summarizeAps(
-    points,
-    accessPoints,
-    apMapping,
-    events,
-    palette,
-  );
   const view = defaultApView();
-  const out: ReportInput["images"] = {};
-  for (const key of Object.keys(LAYERS) as ReportImageKey[]) {
-    const layer = LAYERS[key];
+  const draw = async (
+    layer: ApLayer,
+    ps: readonly SurveyPoint[],
+    evs: readonly RoamEvent[],
+    title: string,
+    caption: string,
+  ): Promise<ReportImage | null> => {
+    if (!ps.length) return null;
+    const summary = summarizeAps(ps, accessPoints, apMapping, evs, palette);
     const src = await renderApMap({
       layer,
       view: { ...view, layer },
@@ -72,12 +84,12 @@ export async function renderReportImages(
       height: settings.dimensions.height,
       floorplanSrc: settings.floorplanImagePath,
       floorplanName: settings.floorplanImageName,
-      points,
-      ordered: inMeasuredOrder(points),
+      points: ps,
+      ordered: inMeasuredOrder(ps),
       accessPoints,
       apMapping,
       palette,
-      events,
+      events: evs,
       summary: summary.aps,
       unknown: summary.unknown,
       radius,
@@ -87,16 +99,34 @@ export async function renderReportImages(
       signalScale: settings.heatmapRanges?.[SIGNAL_SCALE_KEY],
       focus: null,
     });
-    if (!src) continue;
+    if (!src) return null;
     const size = await imageSize(src).catch(() => null);
-    if (!size) continue;
-    const image: ReportImage = {
-      title: AP_LAYER_TITLES[layer],
-      caption: CAPTIONS[key],
-      src,
-      ...size,
-    };
-    out[key] = image;
+    if (!size) return null;
+    return { title, caption, src, ...size };
+  };
+
+  const images: ReportInput["images"] = {};
+  for (const key of Object.keys(LAYERS) as ReportImageKey[]) {
+    const layer = LAYERS[key];
+    const image = await draw(
+      layer,
+      points,
+      events,
+      AP_LAYER_TITLES[layer],
+      CAPTIONS[key],
+    );
+    if (image) images[key] = image;
   }
-  return out;
+  const coverageImages: Record<string, ReportImage> = {};
+  for (const ap of input.coverage) {
+    const image = await draw(
+      "signal",
+      ap.points,
+      [],
+      `Coverage of ${ap.name}`,
+      `The signal of ${ap.name} where it was heard, spread from those measurements.`,
+    );
+    if (image) coverageImages[ap.key] = image;
+  }
+  return { images, coverageImages };
 }

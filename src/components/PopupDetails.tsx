@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { AlertDialogModal } from "@/components/AlertDialogModal";
 import { getColorAt, objectToRGBAString } from "@/lib/utils-gradient";
+import { NearbyList } from "./NearbyList";
 
 interface PopupDetailsProps {
   point: SurveyPoint | null;
@@ -138,6 +139,15 @@ const PopupDetails: React.FC<PopupDetailsProps> = ({
           </div>
         ))}
       </dl>
+      {point.nearby && (
+        <NearbyList
+          nearby={point.nearby}
+          ssid={wifi.ssid}
+          connectedBssid={wifi.bssid}
+          accessPoints={settings.accessPoints}
+          apMapping={settings.apMapping}
+        />
+      )}
       <div className="flex flex-wrap gap-x-1 border-t px-3 py-1.5">
         {ap?.markerId ? (
           // this BSSID already belongs to a marker: show it, or say it is here

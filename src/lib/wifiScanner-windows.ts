@@ -75,6 +75,7 @@ export class NetshWifiActions implements WifiActions {
     const response: WifiScanResults = {
       SSIDs: [],
       reason: "",
+      rssiEstimated: true, // netsh gives a percentage
     };
 
     // Get information about local SSIDs

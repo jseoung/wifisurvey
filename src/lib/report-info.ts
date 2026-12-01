@@ -5,6 +5,87 @@
  * can use it; the report itself is built in report.ts.
  */
 
+/**
+ * Which measurements a report covers (0.12+). Empty lists mean "any":
+ * within a list any value matches, and every list that has values must
+ * match. Only the report changes; the survey's points are never touched.
+ */
+export interface ReportFilter {
+  /** networks the device was connected to */
+  ssids: string[];
+  /** access points (ap-association.ts keys: "ap:<marker id>", "name:…", "bssid:…") */
+  aps: string[];
+  /** BSSIDs (12 lowercase hex digits) */
+  bssids: string[];
+  /** 2.4, 5, 6 */
+  bands: number[];
+  channels: number[];
+  /** MHz; 0 picks the measurements whose width was not reported */
+  widths: number[];
+  /** dBm, inclusive; null for no limit */
+  rssiMin: number | null;
+  rssiMax: number | null;
+  /**
+   * normal roaming or a locked access point. Measurements don't record an
+   * access point lock yet, so every one counts as normal roaming.
+   */
+  mode: "all" | "roaming" | "locked";
+}
+
+/** The parts of the report that can be left out (0.12+) */
+export interface ReportLayers {
+  /** the signal heat map */
+  signal: boolean;
+  /** the access point locations map and table */
+  locations: boolean;
+  /** the access point association map */
+  association: boolean;
+  /** the roaming map and table */
+  roaming: boolean;
+  /** one coverage map per access point (from the nearby scans) */
+  apCoverage: boolean;
+  /** link rates and throughput by access point, BSSID and band */
+  performance: boolean;
+}
+
+export const REPORT_LAYER_KEYS = [
+  "signal",
+  "locations",
+  "association",
+  "roaming",
+  "apCoverage",
+  "performance",
+] as const satisfies readonly (keyof ReportLayers)[];
+
+/** Most values a filter list may hold */
+export const REPORT_FILTER_MAX = 200;
+
+export function defaultReportFilter(): ReportFilter {
+  return {
+    ssids: [],
+    aps: [],
+    bssids: [],
+    bands: [],
+    channels: [],
+    widths: [],
+    rssiMin: null,
+    rssiMax: null,
+    mode: "all",
+  };
+}
+
+/** What reports had before 0.12: the four maps, no new sections */
+export function defaultReportLayers(): ReportLayers {
+  return {
+    signal: true,
+    locations: true,
+    association: true,
+    roaming: true,
+    apCoverage: false,
+    performance: false,
+  };
+}
+
 /** Details of one survey's report, saved with the survey. */
 export interface ReportInfo {
   client: string;
@@ -18,6 +99,10 @@ export interface ReportInfo {
   notes: string;
   /** the table of every measurement at the end; on unless turned off */
   includeMeasurements: boolean;
+  /** which measurements the report covers */
+  filter: ReportFilter;
+  /** which maps and sections it has */
+  layers: ReportLayers;
 }
 
 export const REPORT_SHORT_FIELDS = [
@@ -47,6 +132,8 @@ export function defaultReportInfo(): ReportInfo {
     recommendations: "",
     notes: "",
     includeMeasurements: true,
+    filter: defaultReportFilter(),
+    layers: defaultReportLayers(),
   };
 }
 

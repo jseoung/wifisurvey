@@ -35,6 +35,7 @@ test("parsing netsh output", () => {
     band: 5,
     channelWidth: 80,
     txRate: 866.7,
+    rxRate: 780,
     phyMode: "",
     security: "",
     currentSSID: false,
@@ -214,6 +215,7 @@ describe("parseIwOutput connected-link validation", () => {
       band: 5,
       channelWidth: 80,
       txRate: 432.3,
+      rxRate: 390,
     });
   });
 

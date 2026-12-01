@@ -97,6 +97,7 @@ export class LinuxWifiActions implements WifiActions {
     const response: WifiScanResults = {
       SSIDs: [],
       reason: "",
+      rssiEstimated: true, // nmcli gives a percentage
     };
 
     try {
@@ -362,6 +363,9 @@ export function parseIwOutput(
     } else if (trimmedLine.startsWith("tx bitrate:")) {
       const txRate = trimmedLine.split("tx bitrate:")[1]?.trim() || "";
       networkInfo.txRate = parseFloat(txRate.split(" ")[0]);
+    } else if (trimmedLine.startsWith("rx bitrate:")) {
+      const rxRate = parseFloat(trimmedLine.split("rx bitrate:")[1] ?? "");
+      if (Number.isFinite(rxRate) && rxRate > 0) networkInfo.rxRate = rxRate;
     } else if (trimmedLine.includes("width:")) {
       const width = trimmedLine.split("width:")[1]?.trim() || "";
       networkInfo.channelWidth = parseInt(width.split(" ")[0]);

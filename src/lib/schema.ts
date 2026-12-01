@@ -76,7 +76,12 @@ import {
   REPORT_LONG_MAX,
   REPORT_SHORT_FIELDS,
   REPORT_SHORT_MAX,
+  REPORT_FILTER_MAX,
+  REPORT_LAYER_KEYS,
+  defaultReportFilter,
+  type ReportFilter,
   type ReportInfo,
+  type ReportLayers,
 } from "./report-info";
 import { COPY_PART_NAMES, type CopyPart } from "./survey-ops";
 import type { Gradient, HeatmapKey, HeatmapRanges } from "./types";
@@ -168,6 +173,9 @@ export interface WifiResults {
   channel: number;
   security: string;
   txRate: number;
+  // receive link rate in Mbps (0.12+, Windows and Linux); missing or 0:
+  // not reported
+  rxRate?: number;
   phyMode: string;
   channelWidth: number;
   band: number; // frequency band in GHz: 2.4, 5 or 6; 0 if unknown
@@ -185,6 +193,7 @@ export const wifiResultsSchema: z.ZodType<WifiResults> = z.lazy(() =>
     channel: finite.catch(0),
     security: z.string().catch(""),
     txRate: finite.catch(0),
+    rxRate: finite.min(0).optional().catch(undefined),
     phyMode: z.string().catch(""),
     channelWidth: finite.catch(0),
     band: finite.catch(0),
@@ -192,6 +201,56 @@ export const wifiResultsSchema: z.ZodType<WifiResults> = z.lazy(() =>
     strongestSSID: wifiResultsSchema.nullable().catch(null),
   }),
 );
+
+/* ---------- nearby access points (a scan at each point) ---------- */
+
+/** The most BSSes kept per point (strongest first) */
+export const NEARBY_MAX = 80;
+
+/**
+ * One BSS a point's scan saw. Values the OS did not report are 0 or "":
+ * the width is often unknown (Windows' scan list does not give it).
+ */
+const nearbyApFields = {
+  bssid: z.string().regex(/^[0-9a-f]{12}$/),
+  ssid: z.string().max(64), // "" for a hidden network
+  rssi: finite.min(-120).max(0), // dBm
+  channel: z.int().min(0).max(255),
+  band: finite.min(0).max(7), // GHz: 2.4, 5 or 6; 0 unknown
+  channelWidth: z.int().min(0).max(320), // MHz; 0 unknown
+  phyMode: z.string().max(16),
+  security: z.string().max(40),
+};
+export const nearbyApSchema = z.object(nearbyApFields);
+export type NearbyAp = z.output<typeof nearbyApSchema>;
+
+/**
+ * The scan at a point. rssiSource says whether rssi is in dBm as the OS
+ * reported it ("measured") or converted from a percentage ("estimated":
+ * Linux nmcli, Windows netsh). error: the scan was asked for but failed,
+ * so "nothing nearby" and "not known" are told apart.
+ */
+const nearbyScanFields = {
+  at: finite, // ms since epoch
+  rssiSource: z.enum(["measured", "estimated"]),
+  aps: z.array(nearbyApSchema).max(NEARBY_MAX),
+  error: z.string().max(500).optional(),
+};
+export const nearbyScanSchema = z.object(nearbyScanFields);
+export type NearbyScan = z.output<typeof nearbyScanSchema>;
+
+/** A stored scan: bad entries are dropped, a broken scan is no scan. */
+const nearbyScanLenient = z
+  .object({
+    at: finite.catch(0),
+    rssiSource: nearbyScanFields.rssiSource.catch("estimated"),
+    aps: lenientArray(nearbyApSchema).transform((aps) =>
+      aps.slice(0, NEARBY_MAX),
+    ),
+    error: z.string().optional().catch(undefined),
+  })
+  .optional()
+  .catch(undefined);
 
 /* ---------- survey points ---------- */
 
@@ -220,6 +279,13 @@ const pointFields = {
   isEnabled: z.boolean(),
   /** optional name shown instead of the id ("Kitchen"); display only */
   label: pointLabelStrict.optional(),
+  /** the access points around, if the survey scans for them (0.12+) */
+  nearby: z
+    .strictObject({
+      ...nearbyScanFields,
+      aps: z.array(z.strictObject(nearbyApFields)).max(NEARBY_MAX),
+    })
+    .optional(),
 };
 
 /**
@@ -241,6 +307,7 @@ export const surveyPointSchema = z.preprocess(
     timestamp: pointFields.timestamp.catch(0),
     isEnabled: pointFields.isEnabled.catch(true),
     label: pointLabelLenient,
+    nearby: nearbyScanLenient,
   }),
 );
 
@@ -440,7 +507,62 @@ const reportInfoFields = {
   recommendations: longText,
   notes: longText,
   includeMeasurements: z.boolean(),
-} satisfies Record<keyof ReportInfo, z.ZodType<string | boolean>>;
+  filter: z.strictObject({
+    ssids: z.array(z.string().max(64)).max(REPORT_FILTER_MAX),
+    aps: z.array(z.string().max(200)).max(REPORT_FILTER_MAX),
+    bssids: z.array(z.string().regex(/^[0-9a-f]{12}$/)).max(REPORT_FILTER_MAX),
+    bands: z
+      .array(z.union([z.literal(2.4), z.literal(5), z.literal(6)]))
+      .max(3),
+    channels: z.array(z.int().min(1).max(255)).max(REPORT_FILTER_MAX),
+    widths: z.array(z.int().min(0).max(320)).max(10),
+    rssiMin: z.int().min(-120).max(0).nullable(),
+    rssiMax: z.int().min(-120).max(0).nullable(),
+    mode: z.enum(["all", "roaming", "locked"]),
+  }),
+  layers: z.strictObject(
+    Object.fromEntries(
+      REPORT_LAYER_KEYS.map((k) => [k, z.boolean()]),
+    ) as Record<keyof ReportLayers, z.ZodBoolean>,
+  ),
+} satisfies Record<keyof ReportInfo, z.ZodType>;
+
+/** A stored filter: bad values are dropped, a bad filter is no filter. */
+function lenientReportFilter(value: unknown): ReportFilter {
+  const f = defaultReportFilter();
+  if (!isRecord(value)) return f;
+  const list = <T>(v: unknown, ok: (x: unknown) => x is T): T[] =>
+    Array.isArray(v)
+      ? [...new Set(v.filter(ok))].slice(0, REPORT_FILTER_MAX)
+      : [];
+  const isStr = (x: unknown): x is string => typeof x === "string";
+  const isNum = (x: unknown): x is number =>
+    typeof x === "number" && Number.isFinite(x);
+  f.ssids = list(value.ssids, isStr);
+  f.aps = list(value.aps, isStr);
+  f.bssids = list(
+    value.bssids,
+    (x): x is string => isStr(x) && /^[0-9a-f]{12}$/.test(x),
+  );
+  f.bands = list(
+    value.bands,
+    (x): x is number => isNum(x) && [2.4, 5, 6].includes(x),
+  );
+  f.channels = list(
+    value.channels,
+    (x): x is number => isNum(x) && Number.isInteger(x) && x > 0 && x <= 255,
+  );
+  f.widths = list(
+    value.widths,
+    (x): x is number => isNum(x) && Number.isInteger(x) && x >= 0 && x <= 320,
+  );
+  const dbm = (x: unknown) =>
+    isNum(x) && Number.isInteger(x) && x >= -120 && x <= 0 ? x : null;
+  f.rssiMin = dbm(value.rssiMin);
+  f.rssiMax = dbm(value.rssiMax);
+  if (value.mode === "roaming" || value.mode === "locked") f.mode = value.mode;
+  return f;
+}
 
 /** A stored report: each bad or missing field is empty; long text is cut. */
 const reportInfoLenient = z
@@ -464,6 +586,14 @@ const reportInfoLenient = z
     }
     // on unless it was turned off (surveys from before 0.11.1 have none)
     if (value.includeMeasurements === false) info.includeMeasurements = false;
+    // no filter and the maps of 0.11 for surveys from before 0.12
+    info.filter = lenientReportFilter(value.filter);
+    if (isRecord(value.layers)) {
+      for (const k of REPORT_LAYER_KEYS) {
+        if (typeof value.layers[k] === "boolean")
+          info.layers[k] = value.layers[k];
+      }
+    }
     return info;
   });
 
@@ -656,6 +786,8 @@ export const surveyFileSchema = z.object({
   // The fixed-rate (UDP) tests. Older files ran them on every point,
   // so a missing value is true; new surveys start without them.
   udpTests: z.boolean().catch(true),
+  // scan for the access points around at each point (0.12+); off before
+  scanNearby: z.boolean().catch(false),
   apMapping: lenientArray(apMappingSchema),
   accessPoints: lenientArray(accessPointSchema).transform((aps) =>
     aps.map(compactAccessPoint),
@@ -753,6 +885,7 @@ export const settingsPatchSchema = z
     iperfServerAdrs: z.string().trim(),
     testDuration: z.int().min(1).max(60),
     udpTests: z.boolean(),
+    scanNearby: z.boolean(),
     /** Replaces the whole list. */
     apMapping: z.array(z.strictObject(apMappingSchema.shape)),
     /** Replaces the whole list. */
@@ -880,6 +1013,8 @@ export const startTaskSchema = z.strictObject({
     testDuration: finite,
     // missing: run them (older clients always did)
     udpTests: z.boolean().optional(),
+    // missing: no scan of the access points around (clients before 0.12)
+    scanNearby: z.boolean().optional(),
     // left out or "": the server uses the password it holds, if any
     // (sudo-session.ts; how MCP-started measurements get one)
     sudoerPassword: z.string().default(""),
@@ -965,6 +1100,8 @@ export const mockScenarioSchema = z.strictObject({
   iperfError: z.string().min(1).max(500).optional(),
   /** how long each step takes, in ms (default 150) */
   delayMs: z.number().int().min(0).max(30_000).optional(),
+  /** the scan of nearby access points: ok, or fail with an error */
+  scan: z.enum(["ok", "fail"]).optional(),
 });
 
 export type MockScenario = z.output<typeof mockScenarioSchema>;

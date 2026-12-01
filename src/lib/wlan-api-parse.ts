@@ -317,6 +317,7 @@ export function connectionToWifiResults(
   wifi.signalStrength = conn.signalQuality;
   wifi.rssi = rssi;
   wifi.txRate = Math.round(conn.txRateKbps / 1000);
+  if (conn.rxRateKbps > 0) wifi.rxRate = Math.round(conn.rxRateKbps / 1000);
   wifi.phyMode = phyTypeName(conn.phyType);
   wifi.security = authAlgorithmName(conn.authAlgorithm);
   wifi.currentSSID = true;

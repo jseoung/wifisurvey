@@ -6,6 +6,7 @@ import {
   SurveyPoint,
 } from "./types";
 import { snrOf, validNoise } from "./utils";
+import { strongestOther } from "./nearby";
 
 /** Mbps of a test, or "" (an empty cell) when it did not run. */
 const toMbps = (test: IperfTestProperty | null) =>
@@ -55,6 +56,12 @@ export function surveyPointsToCsv(
     "udp_download_jitter_ms",
     "udp_download_lost_packets",
     "measured_at",
+    // the scan of access points nearby (empty when the point has none)
+    "nearby_aps",
+    "nearby_same_network",
+    "best_other_bssid",
+    "best_other_rssi_dbm",
+    "nearby_rssi_source",
   ];
   const rows = points.map((p) => {
     const w = p.wifiData;
@@ -62,6 +69,8 @@ export function surveyPointsToCsv(
     // a marker's or given name; empty when the BSSID has no name
     const id = identifyAp(w.bssid, accessPoints, apMapping);
     const ap = id && id.source !== "bssid" ? id.name : "";
+    const n = p.nearby && !p.nearby.error ? p.nearby : undefined;
+    const other = strongestOther(n, w.ssid, w.bssid);
     return [
       p.id,
       p.label ?? "",
@@ -88,6 +97,11 @@ export function surveyPointsToCsv(
       i.udpDownload?.jitterMs ?? "",
       i.udpDownload?.lostPackets ?? "",
       new Date(p.timestamp).toISOString(),
+      n ? n.aps.length : "",
+      n && w.ssid ? n.aps.filter((a) => a.ssid === w.ssid).length : "",
+      other?.bssid ?? "",
+      other?.rssi ?? "",
+      n?.rssiSource ?? "",
     ]
       .map(csvCell)
       .join(",");

@@ -28,6 +28,7 @@ export interface MeasurementSettings {
   iperfServerAdrs: string;
   testDuration: number;
   udpTests: boolean;
+  scanNearby: boolean;
   iperfCommands: Record<string, string[]>;
 }
 

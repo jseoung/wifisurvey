@@ -1,4 +1,6 @@
 import "server-only";
+import type { NearbyScan } from "./schema";
+import { failedNearbyScan, toNearbyScan } from "./nearby";
 import {
   PartialHeatmapSettings,
   IperfResults,
@@ -107,6 +109,8 @@ export interface MeasureResult {
   warning?: string;
   /** the last progress shown (for the final "done" event) */
   fields?: MeasurementFields;
+  /** the access points around, if the survey scans for them */
+  nearby?: NearbyScan;
 }
 
 /**
@@ -230,6 +234,26 @@ export async function runSurveyTests(
       display.header = measuringHeader;
     }
 
+    // The access points around, if the survey asks: before the speed test,
+    // since a scan while iperf3 runs would slow it down. A failed scan is
+    // saved as such and never stops the measurement.
+    let nearby: NearbyScan | undefined;
+    if (settings.scanNearby) {
+      display.header = "Scanning for access points nearby";
+      send();
+      const at = Date.now();
+      try {
+        nearby = toNearbyScan(await wifiActions.scanWifi(settings), at);
+      } catch (error) {
+        if (isAbortError(error) || signal?.aborted) throw error;
+        nearby = failedNearbyScan(error, at);
+      }
+      throwIfAborted(signal);
+      if (nearby.error) logger.warn(`Nearby scan: ${nearby.error}`);
+      display.header = measuringHeader;
+      send();
+    }
+
     // TCP tests (download / upload speed)
     display.tcp = await runPair("TCP");
     send();
@@ -267,6 +291,7 @@ export async function runSurveyTests(
       status: "",
       fields: progressEvent(display).fields,
       ...(display.warning ? { warning: display.warning } : {}),
+      ...(nearby ? { nearby } : {}),
     };
   } catch (error: unknown) {
     if (isAbortError(error) || signal?.aborted) throw error;

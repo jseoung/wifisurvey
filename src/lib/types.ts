@@ -103,6 +103,8 @@ export interface PartialHeatmapSettings {
   testDuration: number;
   // missing: run the fixed-rate (UDP) tests too
   udpTests?: boolean;
+  // missing or false: no scan of the access points around
+  scanNearby?: boolean;
   sudoerPassword: string;
   iperfCommands: IperfCommands;
 }
@@ -212,6 +214,9 @@ export interface SurveyPointActions {
 export interface WifiScanResults {
   SSIDs: WifiResults[]; // potentially empty
   reason: string; // if noErr "", otherwise an explanation
+  // true when rssi was worked out from a percentage (nmcli, netsh), not
+  // reported in dBm
+  rssiEstimated?: boolean;
 }
 
 export interface WifiActions {

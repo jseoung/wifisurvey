@@ -85,6 +85,18 @@ are on the [Heat maps](#heat-maps) tab.
     field shows the whole command. Surveys from before 0.8 stored whole
     commands; their extra options are kept, and a command with shell syntax
     (pipes, `;`, redirects) is replaced by the defaults.
+* **Access points nearby** – off to start with. When on, each measurement
+  also scans for every access point this computer can see and saves them
+  with the point: network name (empty for a hidden network), BSSID, signal
+  in dBm, channel, band, Wi-Fi standard and security, as the system reports
+  them (Windows' scan doesn't report the channel width, so it is left
+  unknown). The scan runs before the speed test, so it doesn't slow it
+  down, and adds a few seconds per spot (about 4 on Windows). Windows and
+  macOS report the signal in dBm; on Linux it comes as a percentage, so the
+  dBm values are marked as estimated (≈). If a scan fails, the point is
+  still saved, with the reason. Points measured before you switch it on
+  have no scan. Each survey keeps its own choice, and **Copy settings
+  from…** copies it with the speed settings.
 * **sudo password** – needed only where reading the signal needs it: on
   macOS without the Wi-Fi helper (running from source) and on Linux when
   `iw` is refused. You don't have to set it up front: when a measurement
@@ -136,7 +148,11 @@ dismiss it. See [when the speed test can't run](throughput.md#when-the-speed-tes
 
 Click a dot to see its details (signal, noise and signal-to-noise ratio
 where measured, network, access point and speed), switch it off (it is then ignored by the heat
-maps) or delete it.
+maps) or delete it. If the survey scans for
+[access points nearby](#settings), the details end with **Access points
+nearby** and how many were seen; click it for the list, strongest first,
+with each one's network, name (or BSSID), channel and signal. Hover over
+one for its BSSID, security, standard and channel width.
 
 **Name a point** to find it again: click its name at the top of the
 details (`Point_1` until you name it), type a name such as "Kitchen" or
@@ -349,6 +365,13 @@ same access point are easy to spot. The column shows the marker's name when
 a marker lists the BSSID, else its name under **Access point names**, else
 the BSSID; the CSV's `access_point` column has the name. The CSV has it in the `label` column. The
 download and upload columns appear once a point has a speed reading.
+Points with a scan of access points nearby add five CSV columns at the
+end: `nearby_aps` (how many were seen), `nearby_same_network` (how many of
+them belong to the point's network), `best_other_bssid` and
+`best_other_rssi_dbm` (the strongest access point of the same network other
+than the connected one: where the device could have roamed) and
+`nearby_rssi_source` (`measured`, or `estimated` when the signal came as a
+percentage); they are empty for points without a scan or whose scan failed.
 A test that did not run shows as "—" (an empty cell in the CSV); a test
 that ran and got nothing through shows as 0, a real dead spot. The table
 shows 25 points a page: **Previous** and **Next** below it move between
@@ -382,10 +405,50 @@ exactly as it will print, and follows what you type.
   recommendations for what the survey found (weak spots, late roams,
   ping-pongs, measurements without a BSSID) for you to edit. Sections left
   empty are left out of the report.
+* **What the report covers**: report on part of the survey, for example
+  one access point, one band or the weak spots only. Pick values in any of
+  **Network**, **Access point**, **Band**, **Channel**, **Channel width**
+  (including **Not reported**: Windows doesn't report the width) and
+  **BSSID**, or type a **Signal** range in dBm. Within a group any picked
+  value matches; across groups a measurement must match every group with
+  values picked. The numbers next to each value count the measurements
+  connected to it. The BSSID list also has the radios of your networks that
+  were only heard in the [scans of access points nearby](#settings), for
+  their coverage maps. **Survey mode** chooses normal roaming or a locked
+  access point; measurements don't record a lock yet, so they are all
+  normal roaming. The panel says how many measurements match, and
+  **Clear** brings them all back. Every figure, map, table, finding and
+  suggested recommendation is then made from the matching measurements
+  only; roaming events are still found over the whole survey, so leaving
+  measurements out never invents a roam. The cover and the summary state
+  what the report covers ("12 of 66 measurements (Band: 5 GHz)"), and the
+  file name ends with the filter (`…-wifi-survey-report-5GHz.docx`). The
+  survey itself keeps every measurement. To make one report per band or
+  per access point, pick it, download, then pick the next.
+* **Maps and sections**: switch each map off or on: the **signal heat
+  map**, the **access point locations map**, the **access point association
+  map** and the **roaming map and table**. Two more sections are off to
+  start with:
+  * **Coverage map per access point**: one heat map per access point (those
+    the filter picks, or every one the measurements connected to; at most
+    12), so several can be compared in one report. Each shows that access
+    point's signal where it was heard: the connected reading where the
+    device was on it, else the scan of access points nearby taken with the
+    measurement. Measurements that didn't hear it, or have no scan, are left
+    off its map, and the report says how many of each.
+  * **Link rates and throughput**: by access point, BSSID and band, the
+    channel width, the negotiated send and receive link rates the system
+    reported, and the download and upload speed actually measured with
+    iperf3, each as average (lowest–highest). The link rate is what the
+    connection could carry, not what got through. A value no measurement
+    recorded says "not recorded". The receive rate is recorded from 0.12,
+    on Windows and Linux.
 * **Include detailed measurements**: on by default. Switch it off to leave
   the table of every measurement out of the report (the preview, the PDF
   and the Word file); the maps, figures and findings are the same either
-  way, and the measurements stay in the survey. Saved with the survey.
+  way, and the measurements stay in the survey.
+
+The filter and these switches are saved with the survey.
 
 The report has a cover page (logo, company, client, site, date, surveyor),
 then:
@@ -400,10 +463,13 @@ then:
    events, plus the notes on the markers.
 4. **Access point association and roaming**: the association areas and
    boundaries, the roaming events map, and a table of every roaming event.
-5. **Measurements**: every measurement in use, in the order taken, with its
-   signal, access point, network, band, channel and speed if measured
-   (unless **Include detailed measurements** is off).
-6. **Recommendations** and **Additional notes**.
+5. **Coverage by access point** and **Link rates and throughput**, if
+   switched on.
+6. **Measurements**: every measurement in use, in the order taken, with its
+   signal, access point, network, band, channel, channel width and link
+   rates where recorded, and speed if measured (unless **Include detailed
+   measurements** is off).
+7. **Recommendations** and **Additional notes**.
 
 The maps always show every access point, whatever is hidden on the Heat maps
 tab, and use the heat maps' radius and colours. Switched-off points are left

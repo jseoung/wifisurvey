@@ -104,6 +104,7 @@ function expectConnected(result: WifiScanResults) {
     band: 5,
     channelWidth: 80,
     txRate: 432.3,
+    rxRate: 390,
   });
 }
 

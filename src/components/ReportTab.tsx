@@ -5,12 +5,19 @@ import { FileText, ImagePlus, Printer, Sparkles, Trash2 } from "lucide-react";
 import { useSettings } from "@/components/GlobalSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/use-toast";
 import { FormRow } from "./FormRow";
 import { RichTextEditor } from "./RichTextEditor";
 import { calculateRadiusByBoundingBox } from "@/lib/radiusCalculations";
-import { detectRoaming, findIssues } from "@/lib/ap-association";
+import { findIssues } from "@/lib/ap-association";
+import {
+  apCoverage,
+  coverageAps,
+  filterFileSuffix,
+  filterOptions,
+  reportScope,
+} from "@/lib/report-filter";
+import { ReportFilterPanel } from "./ReportFilterPanel";
 import {
   buildReport,
   COMPANY_NAME_MAX,
@@ -22,6 +29,7 @@ import {
   signalStats,
   suggestRecommendations,
   type ReportInfo,
+  type ReportImage,
   type ReportInput,
   type ReportModel,
   type ReportProfile,
@@ -108,6 +116,7 @@ export function ReportTab() {
   // the maps, and what they were drawn from
   const [drawn, setDrawn] = useState<{
     images: ReportInput["images"];
+    coverageImages: Record<string, ReportImage>;
     from: readonly unknown[];
   } | null>(null);
   const [previewHtml, setPreviewHtml] = useState("");
@@ -146,17 +155,54 @@ export function ReportTab() {
   const mapInputs = mapInputsOf(settings);
   const images = drawn?.images ?? {};
   const drawing = !drawn || drawn.from.some((v, i) => v !== mapInputs[i]);
+  // which measurements the report covers (the survey stays as it is)
+  const options = filterOptions(
+    points,
+    settings.accessPoints,
+    settings.apMapping,
+  );
+  const scope = reportScope(
+    points,
+    info.filter,
+    settings.accessPoints,
+    settings.apMapping,
+  );
 
   const drawImages = useEffectEvent(async () => {
     const from = mapInputsOf(settings);
     const enabled = settings.surveyPoints.filter((p) => p.isEnabled);
+    const { accessPoints, apMapping } = settings;
+    const { filter, layers } = settings.report;
+    const inScope = reportScope(enabled, filter, accessPoints, apMapping);
+    // the heat spots keep the size they have for the whole survey
     const radius =
       settings.radiusDivider ??
       Math.round(calculateRadiusByBoundingBox(enabled));
-    const imgs = await renderReportImages(settings, enabled, radius).catch(
-      () => ({}),
-    );
-    return { images: imgs, from };
+    const coverage = layers.apCoverage
+      ? coverageAps(
+          inScope.points,
+          filter,
+          filterOptions(enabled, accessPoints, apMapping),
+          accessPoints,
+          apMapping,
+        ).map((ap) => ({
+          ...ap,
+          points: apCoverage(
+            enabled,
+            ap.key,
+            ap.name,
+            filter,
+            accessPoints,
+            apMapping,
+          ).points,
+        }))
+      : [];
+    const drawnNow = await renderReportImages(
+      settings,
+      { points: inScope.points, events: inScope.events, coverage },
+      radius,
+    ).catch(() => ({ images: {}, coverageImages: {} }));
+    return { ...drawnNow, from };
   });
 
   // the maps, redrawn when something they show changes
@@ -178,6 +224,8 @@ export function ReportTab() {
     settings.maxOpacity,
     settings.heatmapRanges,
     settings.radiusDivider,
+    settings.report.filter,
+    settings.report.layers.apCoverage,
   ]);
 
   const model = buildReport({
@@ -188,6 +236,7 @@ export function ReportTab() {
     accessPoints: settings.accessPoints,
     apMapping: settings.apMapping,
     images,
+    coverageImages: drawn?.coverageImages,
   });
   const html = reportHtml(model);
 
@@ -236,14 +285,15 @@ export function ReportTab() {
   };
 
   const suggest = () => {
-    const events = detectRoaming(
-      points,
-      settings.accessPoints,
-      settings.apMapping,
-    );
+    // from the measurements the report covers
     const text = suggestRecommendations(
-      findIssues(points, settings.accessPoints, settings.apMapping, events),
-      signalStats(points),
+      findIssues(
+        scope.points,
+        settings.accessPoints,
+        settings.apMapping,
+        scope.events,
+      ),
+      signalStats(scope.points),
     );
     if (!text) {
       toast({
@@ -261,11 +311,12 @@ export function ReportTab() {
     });
   };
 
+  const suffix = scope.filtered ? filterFileSuffix(info.filter, options) : "";
   const fileBase = `${sanitizeFilename(
     info.site.trim() ||
       settings.floorplanImageName.replace(/\.[^.]+$/, "") ||
       "survey",
-  )}-wifi-survey-report`;
+  )}-wifi-survey-report${suffix ? `-${sanitizeFilename(suffix)}` : ""}`;
 
   const downloadWord = async () => {
     setExporting(true);
@@ -514,23 +565,17 @@ export function ReportTab() {
                 4,
               )}
             </FormRow>
-            <label className="flex items-start gap-2.5 text-sm">
-              <Switch
-                id="report-include-measurements"
-                checked={info.includeMeasurements}
-                onCheckedChange={(on) => setInfo({ includeMeasurements: on })}
-                data-testid="report-include-measurements"
-                className="mt-0.5"
-              />
-              <span>
-                Include detailed measurements
-                <span className="block text-xs text-muted-foreground">
-                  The table of every measurement at the end. The maps, figures
-                  and findings stay either way.
-                </span>
-              </span>
-            </label>
           </section>
+
+          <ReportFilterPanel
+            filter={info.filter}
+            layers={info.layers}
+            includeMeasurements={info.includeMeasurements}
+            options={options}
+            matching={scope.points.length}
+            total={points.length}
+            onChange={setInfo}
+          />
         </aside>
 
         <div className="min-w-0 lg:sticky lg:top-20 lg:self-start">
@@ -539,7 +584,9 @@ export function ReportTab() {
             <span>
               {drawing
                 ? "Drawing the maps…"
-                : `${points.length} measurement${points.length === 1 ? "" : "s"} used`}
+                : scope.filtered
+                  ? `${scope.points.length} of ${points.length} measurements used`
+                  : `${points.length} measurement${points.length === 1 ? "" : "s"} used`}
             </span>
           </div>
           <iframe
@@ -575,5 +622,7 @@ function mapInputsOf(settings: HeatmapSettings): readonly unknown[] {
     settings.maxOpacity,
     settings.heatmapRanges,
     settings.radiusDivider,
+    settings.report.filter,
+    settings.report.layers.apCoverage,
   ];
 }

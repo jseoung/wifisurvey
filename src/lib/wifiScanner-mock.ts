@@ -66,6 +66,7 @@ function currentWifi(strength: number, noise: number | null): WifiResults {
     band,
     channelWidth: band === 5 ? 80 : 20,
     txRate: Math.round(strength * 8.6),
+    rxRate: Math.round(strength * 7.8),
     phyMode: "11ax",
     security: "WPA3 Personal",
     currentSSID: true,
@@ -123,22 +124,56 @@ export class MockWifiActions implements WifiActions {
     return { SSIDs: [], reason };
   }
 
+  /**
+   * The access points around: the one connected to, two more of the same
+   * network (another AP and the 5 GHz radio of the first) and neighbours,
+   * some on the same channels. Their signals follow the connected one with
+   * some spread, so heat maps of them look plausible.
+   */
   async scanWifi(_settings: PartialHeatmapSettings): Promise<WifiScanResults> {
     await delay(mockDelayMs());
+    if (mockScenario().scan === "fail") {
+      return { SSIDs: [], reason: "Mock scan failed (scenario)." };
+    }
     const strength = mockReadings().strength;
     const mine = currentWifi(strength, null);
-    const neighbour: WifiResults = {
-      ...getDefaultWifiResults(),
-      ssid: "Neighbour 5G",
-      bssid: "a1b2c3d4e5f6",
-      signalStrength: Math.max(5, strength - 30),
-      rssi: percentageToRssi(Math.max(5, strength - 30)),
-      channel: 100,
-      band: 5,
-      channelWidth: 80,
-      security: "WPA2 Personal",
+    const around = (
+      ssid: string,
+      bssid: string,
+      offsetDbm: number,
+      channel: number,
+      band: number,
+      channelWidth: number,
+      security: string,
+    ): WifiResults => {
+      const rssi = Math.round(
+        Math.max(
+          -95,
+          Math.min(-30, mine.rssi + offsetDbm + (random() - 0.5) * 8),
+        ),
+      );
+      return {
+        ...getDefaultWifiResults(),
+        ssid,
+        bssid,
+        rssi,
+        signalStrength: Math.max(0, Math.min(100, 2 * (rssi + 100))),
+        channel,
+        band,
+        channelWidth,
+        phyMode: band === 2.4 ? "11n" : "11ax",
+        security,
+      };
     };
-    return { SSIDs: [mine, neighbour], reason: "" };
+    const others = [
+      around(DEMO_SSID, "9e05d696e831", -4, 44, 5, 80, "WPA3 Personal"),
+      around(DEMO_SSID, "9e05d69a1b40", -14, 149, 5, 80, "WPA3 Personal"),
+      around(DEMO_SSID, "9e05d69a1b41", -9, 1, 2.4, 20, "WPA3 Personal"),
+      around("Neighbour 5G", "a1b2c3d4e5f6", -22, 44, 5, 80, "WPA2 Personal"),
+      around("Neighbour", "a1b2c3d4e5f5", -18, 6, 2.4, 20, "WPA2 Personal"),
+      around("", "a1b2c3d4e5f7", -26, 11, 2.4, 20, "WPA2 Personal"),
+    ].filter((ap) => ap.bssid !== mine.bssid);
+    return { SSIDs: [{ ...mine, currentSSID: true }, ...others], reason: "" };
   }
 
   async getWifi(_settings: PartialHeatmapSettings): Promise<WifiScanResults> {

@@ -144,6 +144,22 @@ export function SpeedSettings({ status }: { status: AppStatus | null }) {
         </div>
       </div>
 
+      <FormRow
+        id="scanNearby"
+        label="Access points nearby"
+        help="Also scan for every access point this computer can see at each spot (network, BSSID, signal, channel, band) and save them with the reading. Adds a few seconds per spot; the speed test runs after the scan, so it isn't slowed down. Off by default."
+      >
+        <label className="flex items-center gap-2.5 text-sm">
+          <Switch
+            id="scanNearby"
+            checked={settings.scanNearby}
+            onCheckedChange={(on) => updateSettings({ scanNearby: on })}
+            data-testid="scan-nearby"
+          />
+          {settings.scanNearby ? "Scanned at each spot" : "Not scanned"}
+        </label>
+      </FormRow>
+
       {speed && (
         <>
           <FormRow

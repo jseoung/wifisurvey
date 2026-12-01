@@ -113,6 +113,7 @@ export function defaultSurvey(floorPlan: string): SurveyDocument {
     report: defaultReportInfo(),
     testDuration: 5,
     udpTests: false, // TCP only: half the time per spot
+    scanNearby: false, // optional: adds a scan per spot
     nextPointNum: 1,
     dimensions: { width: 100, height: 100 },
     radiusDivider: null,

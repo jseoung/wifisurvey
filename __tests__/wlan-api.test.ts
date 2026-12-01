@@ -343,6 +343,7 @@ describe("current connection", () => {
       channel: 1,
       band: 6,
       txRate: 1201,
+      rxRate: 960,
       phyMode: "802.11ax",
       security: "WPA3-Personal",
       currentSSID: true,

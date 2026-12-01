@@ -376,3 +376,61 @@ describe.each([
     );
   },
 );
+
+describe("access points nearby (scanNearby)", () => {
+  const other: WifiResults = {
+    ...wifi,
+    bssid: "021122334466",
+    rssi: -66,
+    currentSSID: false,
+  };
+
+  test("not scanned unless the survey asks", async () => {
+    const result = await runSurveyTests(base);
+    expect(scanner.scanWifi).not.toHaveBeenCalled();
+    expect(result.nearby).toBeUndefined();
+  });
+
+  test("scanned before the speed test and saved with the reading", async () => {
+    const order: string[] = [];
+    scanner.scanWifi.mockImplementation(async () => {
+      order.push("scan");
+      return { SSIDs: [wifi, other], reason: "" };
+    });
+    iperfRun = () => {
+      order.push("iperf");
+      return { stdout: iperfJson, stderr: "" };
+    };
+    const result = await runSurveyTests({
+      ...speed("10.0.0.2"),
+      scanNearby: true,
+    });
+    expect(order[0]).toBe("scan");
+    expect(order).toContain("iperf");
+    expect(result.status).toBe("");
+    expect(result.nearby?.rssiSource).toBe("measured");
+    expect(result.nearby?.aps.map((a) => [a.bssid, a.rssi])).toEqual([
+      ["021122334455", -58],
+      ["021122334466", -66],
+    ]);
+  });
+
+  test("a failed scan is saved as such and the reading still is", async () => {
+    scanner.scanWifi.mockRejectedValue(new Error("radio busy"));
+    const result = await runSurveyTests({ ...base, scanNearby: true });
+    expect(result.status).toBe("");
+    expect(result.wifiData?.signalStrength).toBe(70);
+    expect(result.nearby?.aps).toEqual([]);
+    expect(result.nearby?.error).toMatch(/radio busy/);
+  });
+
+  test("a percentage-based scan is marked estimated", async () => {
+    scanner.scanWifi.mockResolvedValue({
+      SSIDs: [wifi],
+      reason: "",
+      rssiEstimated: true,
+    });
+    const result = await runSurveyTests({ ...base, scanNearby: true });
+    expect(result.nearby?.rssiSource).toBe("estimated");
+  });
+});
